@@ -1,0 +1,107 @@
+#include <lpc214x.h>
+
+// Pin Definitions
+#define TRIG     (1 << 6)    // P0.6
+#define ECHO     (1 << 7)    // P0.7
+#define SERVO    (1 << 2)    // P0.2
+#define BUZZER   (1 << 9)    // P0.9
+
+#define LOW_LEVEL_DISTANCE   5   // Trigger buzzer + open servo
+#define FULL_LEVEL_DISTANCE  2   // Stop buzzer + close servo
+
+// Microsecond delay
+void delay_us(unsigned int us) {
+    unsigned int i;
+    while (us--) {
+        for (i = 0; i < 15; i++);
+    }
+}
+
+// Millisecond delay
+void delay_ms(unsigned int ms) {
+    while (ms--) {
+        delay_us(1000);
+    }
+}
+
+// Buzzer control
+void buzzer_on() {
+    IO0SET = BUZZER;
+}
+void buzzer_off() {
+    IO0CLR = BUZZER;
+}
+
+// Servo control
+void servo_open() {
+    int i;
+    for (i = 0; i < 50; i++) {
+        IO0SET = SERVO;
+        delay_ms(1);          // 1ms pulse = 0° (open)
+        IO0CLR = SERVO;
+        delay_ms(19);         // Total 20ms period
+    }
+}
+
+void servo_close() {
+    int i;
+    for (i = 0; i < 50; i++) {
+        IO0SET = SERVO;
+        delay_ms(2);          // 2ms pulse = 90° (close)
+        IO0CLR = SERVO;
+        delay_ms(18);         // Total 20ms period
+    }
+}
+
+// Ultrasonic distance (in cm)
+unsigned int get_distance_cm() {
+    unsigned int count = 0, timeout = 0;
+    float distance;
+
+    IO0CLR = TRIG;
+    delay_us(2);
+    IO0SET = TRIG;
+    delay_us(10);
+    IO0CLR = TRIG;
+
+    timeout = 0;
+    while (!(IO0PIN & ECHO)) {
+        if (++timeout > 30000) return 999;
+    }
+
+    count = 0;
+    while (IO0PIN & ECHO) {
+        if (++count > 30000) break;
+        delay_us(1);
+    }
+
+    distance = count / 58.0;
+    return (unsigned int)distance;
+}
+
+// Main function
+int main() {
+    unsigned int distance;
+    unsigned char is_low = 0;
+
+    IO0DIR |= TRIG | SERVO | BUZZER;
+    IO0DIR &= ~ECHO;
+
+    buzzer_off();
+
+    while (1) {
+        distance = get_distance_cm();
+
+        if (distance >= LOW_LEVEL_DISTANCE && is_low == 0) {
+            buzzer_on();
+            servo_open();      // Trigger servo open when buzzer turns ON
+            is_low = 1;
+        } else if (distance <= FULL_LEVEL_DISTANCE && is_low == 1) {
+            buzzer_off();      // Turn off buzzer
+            servo_close();     // <- NEW: Close servo when buzzer turns OFF
+            is_low = 0;
+        }
+
+        delay_ms(1000);
+    }
+}
